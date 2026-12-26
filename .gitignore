@@ -18,3 +18,4 @@ coverage/
 *.log
 *.tsbuildinfo
 .workbuddy-ai/
+*.miora
