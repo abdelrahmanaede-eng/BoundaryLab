@@ -1,0 +1,99 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-boundarylab}
+      POSTGRES_USER: ${POSTGRES_USER:-boundarylab}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-REPLACE_WITH_POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-boundarylab}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      SECRET_KEY: ${SECRET_KEY:-REPLACE_WITH_A_LONG_RANDOM_SECRET_KEY}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-REPLACE_WITH_A_FERNET_OR_RANDOM_KEY}
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-boundarylab}:${POSTGRES_PASSWORD:-REPLACE_WITH_POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-boundarylab}
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:3000}
+      DEMO_AUTO_LOAD: ${DEMO_AUTO_LOAD:-true}
+      ALLOW_EXTERNAL_INTEGRATIONS: ${ALLOW_EXTERNAL_INTEGRATIONS:-false}
+      ALLOWED_INTEGRATION_HOSTS: ${ALLOWED_INTEGRATION_HOSTS:-localhost,127.0.0.1,mock.invalid}
+      LLM_PROVIDER: ${LLM_PROVIDER:-deterministic}
+      LLM_API_BASE: ${LLM_API_BASE:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: ["celery", "-A", "app.workers.tasks.celery_app", "worker", "--loglevel=info"]
+    environment:
+      SECRET_KEY: ${SECRET_KEY:-REPLACE_WITH_A_LONG_RANDOM_SECRET_KEY}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-REPLACE_WITH_A_FERNET_OR_RANDOM_KEY}
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-boundarylab}:${POSTGRES_PASSWORD:-REPLACE_WITH_POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-boundarylab}
+      CELERY_BROKER_URL: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        BACKEND_INTERNAL_URL: http://api:8000
+    restart: unless-stopped
+    environment:
+      BACKEND_INTERNAL_URL: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+
+  demo-ldap:
+    image: osixia/openldap:1.5.0
+    profiles: ["demo-ldap"]
+    restart: unless-stopped
+    environment:
+      LDAP_ORGANISATION: "Northstar Industries Demo"
+      LDAP_DOMAIN: "northstar.demo"
+      LDAP_ADMIN_PASSWORD: ${LDAP_ADMIN_PASSWORD:-REPLACE_WITH_LDAP_ADMIN_PASSWORD}
+    volumes:
+      - ./demo/ldap/bootstrap.ldif:/container/service/slapd/assets/config/bootstrap/ldif/custom/50-boundarylab.ldif:ro
+    ports:
+      - "1389:389"
+      - "1636:636"
+
+volumes:
+  postgres_data:

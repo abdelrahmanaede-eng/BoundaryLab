@@ -1,0 +1,54 @@
+# Demo LDAP directory for BoundaryLab (read-only testing)
+dn: ou=Engineering,dc=northstar,dc=demo
+objectClass: organizationalUnit
+ou: Engineering
+
+dn: ou=HR,dc=northstar,dc=demo
+objectClass: organizationalUnit
+ou: HR
+
+dn: ou=Finance,dc=northstar,dc=demo
+objectClass: organizationalUnit
+ou: Finance
+
+dn: uid=alice,ou=Engineering,dc=northstar,dc=demo
+objectClass: inetOrgPerson
+objectClass: posixAccount
+cn: Alice Chen
+sn: Chen
+uid: alice
+mail: alice@northstar.demo
+departmentNumber: Engineering
+ou: Engineering
+memberOf: cn=eng-staff,ou=Groups,dc=northstar,dc=demo
+uidNumber: 1001
+gidNumber: 1001
+homeDirectory: /home/alice
+
+dn: uid=hr_manager,ou=HR,dc=northstar,dc=demo
+objectClass: inetOrgPerson
+objectClass: posixAccount
+cn: Maya Patel
+sn: Patel
+uid: hr_manager
+mail: hr-manager@northstar.demo
+departmentNumber: Human Resources
+ou: HR
+memberOf: cn=hr-manager,ou=Groups,dc=northstar,dc=demo
+uidNumber: 1002
+gidNumber: 1002
+homeDirectory: /home/hr_manager
+
+dn: uid=finance,ou=Finance,dc=northstar,dc=demo
+objectClass: inetOrgPerson
+objectClass: posixAccount
+cn: Omar Haddad
+sn: Haddad
+uid: finance
+mail: finance@northstar.demo
+departmentNumber: Finance
+ou: Finance
+memberOf: cn=finance-manager,ou=Groups,dc=northstar,dc=demo
+uidNumber: 1003
+gidNumber: 1003
+homeDirectory: /home/finance

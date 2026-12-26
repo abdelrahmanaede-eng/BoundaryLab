@@ -1,0 +1,94 @@
+name: BoundaryLab CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r backend/requirements.txt
+      - name: Lint
+        run: ruff check backend/app backend/tests
+      - name: Typecheck
+        run: mypy backend/app --ignore-missing-imports
+      - name: Unit and integration tests
+        working-directory: backend
+        run: pytest -q
+      - name: Verify Alembic migration
+        working-directory: backend
+        env:
+          DATABASE_URL: sqlite:///./ci_migration.db
+        run: alembic upgrade head
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Typecheck
+        working-directory: frontend
+        run: npx tsc --noEmit
+      - name: Component tests
+        working-directory: frontend
+        run: npm test
+      - name: Build
+        working-directory: frontend
+        run: npm run build
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install backend
+        run: pip install -r backend/requirements.txt
+      - name: Install frontend
+        working-directory: frontend
+        run: npm ci
+      - name: Start API
+        working-directory: backend
+        env:
+          DEMO_AUTO_LOAD: "true"
+        run: uvicorn app.main:app --host 127.0.0.1 --port 8000 &
+      - name: Start frontend
+        working-directory: frontend
+        run: npm run start &
+      - name: Wait for services
+        run: |
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:8000/api/health && curl -sf http://127.0.0.1:3000/ && exit 0
+            sleep 2
+          done
+          exit 1
+      - name: Install Playwright browser
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: E2E user journey
+        working-directory: frontend
+        env:
+          PLAYWRIGHT_CHANNEL: chromium
+        run: npx playwright test
