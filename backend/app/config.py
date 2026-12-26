@@ -1,9 +1,23 @@
 """Application configuration loaded from environment variables."""
 from __future__ import annotations
 
+import hashlib
+import logging
+import secrets
 from functools import lru_cache
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+logger = logging.getLogger("boundarylab.config")
+
+PLACEHOLDERS = {
+    "",
+    "CHANGE_ME_IN_PRODUCTION_USE_A_LONG_RANDOM_STRING",
+    "CHANGE_ME_IN_PRODUCTION_FERNET_KEY",
+    "REPLACE_WITH_A_LONG_RANDOM_SECRET_KEY",
+    "REPLACE_WITH_A_FERNET_OR_RANDOM_KEY",
+}
 
 
 class Settings(BaseSettings):
@@ -26,6 +40,20 @@ class Settings(BaseSettings):
     LLM_API_KEY: str = ""
     LLM_MODEL: str = ""
     LOG_LEVEL: str = "INFO"
+
+    @model_validator(mode="after")
+    def validate_secrets(self) -> Settings:
+        if self.ENVIRONMENT.lower() == "production":
+            if self.SECRET_KEY in PLACEHOLDERS or self.ENCRYPTION_KEY in PLACEHOLDERS:
+                raise ValueError("Production requires explicit SECRET_KEY and ENCRYPTION_KEY environment variables")
+        else:
+            if self.SECRET_KEY in PLACEHOLDERS:
+                self.SECRET_KEY = secrets.token_urlsafe(48)
+                logger.warning("SECRET_KEY placeholder detected; generated an ephemeral random key for this process")
+            if self.ENCRYPTION_KEY in PLACEHOLDERS:
+                self.ENCRYPTION_KEY = hashlib.sha256(secrets.token_bytes(32)).hexdigest()
+                logger.warning("ENCRYPTION_KEY placeholder detected; generated an ephemeral random key for this process")
+        return self
 
     @property
     def allowed_hosts(self) -> list[str]:

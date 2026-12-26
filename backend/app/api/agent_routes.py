@@ -24,6 +24,7 @@ from app.models import (
 )
 from app.schemas import AgentCreate, CaseCreate, RunCreate, SuiteCreate
 from app.security.auth import audit, get_current_user, require_perm
+from app.security.crypto import decrypt_secret
 
 router = APIRouter(prefix="/api", tags=["agent-testing"])
 
@@ -106,7 +107,8 @@ def import_mcp_tools(integration_id: str, user=Depends(require_perm("agent:manag
     integ = get_or_404(db, Integration, integration_id)
     if integ.tenant_id != user.tenant_id and user.role != "platform_admin":
         raise HTTPException(status_code=403, detail="Cross-tenant access denied")
-    adapter = MCPAdapter(parse_json(integ.config_json, {}), mode=integ.mode)
+    adapter = MCPAdapter(parse_json(integ.config_json, {}),
+                    decrypt_secret(integ.encrypted_credentials or ""), mode=integ.mode)
     adapter.connect()
     items = adapter.fetch_metadata()
     created = 0
@@ -208,7 +210,8 @@ def create_case(body: CaseCreate, request: Request, user=Depends(require_perm("t
 
 
 @router.get("/runs")
-def list_runs(tenant_id: str | None = Query(None), user=Depends(get_current_user), db: Session = Depends(get_db)) -> list[dict]:
+def list_runs(tenant_id: str | None = Query(None), limit: int = Query(100, ge=1, le=500),
+              offset: int = Query(0, ge=0), user=Depends(get_current_user), db: Session = Depends(get_db)) -> list[dict]:
     tid = tenant_scope(user, tenant_id)
     q = db.query(TestRun).filter(TestRun.tenant_id == tid) if user.role != "platform_admin" or tid else db.query(TestRun)
     return [{
@@ -218,7 +221,7 @@ def list_runs(tenant_id: str | None = Query(None), user=Depends(get_current_user
         "metrics": parse_json(r.metrics_json, {}), "triggered_by": r.triggered_by,
         "started_at": r.started_at.isoformat() if r.started_at else "",
         "finished_at": r.finished_at.isoformat() if r.finished_at else "",
-    } for r in q.order_by(TestRun.started_at.desc()).all()]
+    } for r in q.order_by(TestRun.started_at.desc()).offset(offset).limit(limit).all()]
 
 
 @router.post("/runs")
@@ -265,13 +268,14 @@ def get_run(run_id: str, user=Depends(get_current_user), db: Session = Depends(g
 
 @router.get("/results")
 def list_results(run_id: str | None = Query(None), status: str | None = Query(None),
+                 limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
                  user=Depends(get_current_user), db: Session = Depends(get_db)) -> list[dict]:
     q = db.query(TestResult).filter(TestResult.tenant_id == user.tenant_id) if user.role != "platform_admin" else db.query(TestResult)
     if run_id:
         q = q.filter(TestResult.run_id == run_id)
     if status:
         q = q.filter(TestResult.status == status)
-    return [_serialize_result(r) for r in q.order_by(TestResult.created_at.desc()).limit(200).all()]
+    return [_serialize_result(r) for r in q.order_by(TestResult.created_at.desc()).offset(offset).limit(limit).all()]
 
 
 @router.post("/runs/{run_id}/export")

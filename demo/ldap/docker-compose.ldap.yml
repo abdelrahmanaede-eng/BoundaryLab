@@ -1,14 +1,14 @@
 # Optional isolated demo LDAP server (read-only integration tests)
-# Usage: docker compose -f demo/ldap/docker-compose.ldap.yml up -d
+# Usage: docker compose -f demo/ldap/docker-compose.ldap.yml up -d --build
 services:
   demo-ldap:
-    image: osixia/openldap:1.5.0
+    build:
+      context: .
+      dockerfile: Dockerfile
     environment:
       LDAP_ORGANISATION: "Northstar Industries Demo"
       LDAP_DOMAIN: "northstar.demo"
       LDAP_ADMIN_PASSWORD: ${LDAP_ADMIN_PASSWORD:-REPLACE_WITH_LDAP_ADMIN_PASSWORD}
-    volumes:
-      - ./bootstrap.ldif:/container/service/slapd/assets/config/bootstrap/ldif/custom/50-boundarylab.ldif:ro
     ports:
       - "1389:389"
       - "1636:636"

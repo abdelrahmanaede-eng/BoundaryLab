@@ -10,12 +10,14 @@ from datetime import datetime, timedelta, timezone
 import bcrypt
 from fastapi import Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from jose import JWTError, jwt
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.database import get_db
 from app.models import AuditLog, User
+from app.security.jwt_tokens import JWTError
+from app.security.jwt_tokens import decode as decode_jwt
+from app.security.jwt_tokens import encode as encode_jwt
 from app.security.rbac import require_permission
 
 COOKIE_NAME = "bl_session"
@@ -42,16 +44,16 @@ def create_access_token(user: User) -> str:
         "tenant": user.tenant_id,
         "email": user.email,
         "role": user.role,
-        "exp": expire,
-        "iat": datetime.now(timezone.utc),
+        "exp": int(expire.timestamp()),
+        "iat": int(datetime.now(timezone.utc).timestamp()),
         "jti": uuid.uuid4().hex,
     }
-    return jwt.encode(payload, settings.SECRET_KEY, algorithm="HS256")
+    return encode_jwt(payload, settings.SECRET_KEY)
 
 
 def decode_token(token: str) -> dict:
     try:
-        return jwt.decode(token, get_settings().SECRET_KEY, algorithms=["HS256"])
+        return decode_jwt(token, get_settings().SECRET_KEY)
     except JWTError as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired session") from exc
 
@@ -92,11 +94,16 @@ def get_current_user(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Account is inactive or missing")
     # CSRF double-submit check for cookie-authenticated state-changing requests
     if not credentials and request.method in {"POST", "PUT", "PATCH", "DELETE"}:
-        cookie_csrf = request.cookies.get(CSRF_COOKIE)
-        header_csrf = request.headers.get("X-CSRF-Token")
-        if not cookie_csrf or not header_csrf or not hmac.compare_digest(cookie_csrf, header_csrf):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="CSRF token missing or invalid")
+        verify_csrf(request)
     return user
+
+
+def verify_csrf(request: Request) -> None:
+    """Enforce double-submit CSRF check for cookie-authenticated requests."""
+    cookie_csrf = request.cookies.get(CSRF_COOKIE)
+    header_csrf = request.headers.get("X-CSRF-Token")
+    if not cookie_csrf or not header_csrf or not hmac.compare_digest(cookie_csrf, header_csrf):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="CSRF token missing or invalid")
 
 
 def get_optional_user(

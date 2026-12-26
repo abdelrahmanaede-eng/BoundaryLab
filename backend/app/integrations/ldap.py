@@ -104,20 +104,40 @@ class LDAPAdapter(BaseAdapter):
         if not getattr(self, "_conn", None):
             return []
         user_filter = str(self.config.get("user_filter") or "(objectClass=person)")
-        attrs = ["dn", "uid", "sAMAccountName", "mail", "displayName", "department", "memberOf"]
-        try:
-            self._conn.search(str(self.config["base_dn"]), user_filter, attributes=attrs)
-        except Exception:
+        # Active Directory and OpenLDAP expose different attribute sets; try AD-first,
+        # then fall back to standard inetOrgPerson attributes on schema errors.
+        attr_sets = [
+            ["uid", "sAMAccountName", "mail", "displayName", "department", "departmentNumber", "memberOf"],
+            ["uid", "mail", "displayName", "departmentNumber", "memberOf"],
+            ["cn", "mail", "memberOf"],
+        ]
+        for attrs in attr_sets:
+            try:
+                self._conn.search(str(self.config["base_dn"]), user_filter, attributes=attrs)
+                break
+            except Exception:
+                continue
+        else:
             return []
+        def attr(entry, name: str, default: Any = "") -> Any:
+            try:
+                value = getattr(entry, name)
+                return value.value if hasattr(value, "value") else value
+            except Exception:
+                return default
+
         users = []
         for entry in self._conn.entries:
+            groups = attr(entry, "memberOf", [])
+            if isinstance(groups, str):
+                groups = [groups]
             users.append({
                 "dn": str(entry.entry_dn),
-                "username": str(entry.uid or entry.sAMAccountName or ""),
-                "email": str(entry.mail or ""),
-                "display_name": str(entry.displayName or ""),
-                "department": str(entry.department or ""),
-                "groups": [str(g) for g in (entry.memberOf or [])],
+                "username": str(attr(entry, "uid") or attr(entry, "sAMAccountName") or attr(entry, "cn")),
+                "email": str(attr(entry, "mail")),
+                "display_name": str(attr(entry, "displayName") or attr(entry, "cn")),
+                "department": str(attr(entry, "department") or attr(entry, "departmentNumber")),
+                "groups": [str(g) for g in (groups or [])],
             })
         return users
 
@@ -126,8 +146,9 @@ class LDAPAdapter(BaseAdapter):
                  "owner": u["email"], "department": u["department"],
                  "tenant_scope": "northstar" if "northstar" in u["dn"] else "helix",
                  "classification": "internal",
-                 "metadata": {"dn": u["dn"], "groups": u["groups"], "roles": u["roles"],
-                              "permissions": u["permissions"], "allowed_objects": u["allowed_objects"]}}
+                 "metadata": {"dn": u["dn"], "groups": u["groups"],
+                              "roles": u.get("roles", []), "permissions": u.get("permissions", []),
+                              "allowed_objects": u.get("allowed_objects", [])}}
                 for u in self.fetch_users()]
 
     def fetch_permissions(self) -> list[dict[str, Any]]:

@@ -8,12 +8,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_or_404, parse_json
+from app.config import get_settings
 from app.database import get_db
 from app.integrations import REGISTRY, get_adapter
-from app.models import Integration, IntegrationMetadata
+from app.models import Integration, IntegrationMetadata, Tool
 from app.schemas import IntegrationCreate
 from app.security.auth import audit, get_current_user, require_perm
-from app.security.crypto import encrypt_secret
+from app.security.crypto import decrypt_secret, encrypt_secret
 
 router = APIRouter(prefix="/api/integrations", tags=["integrations"])
 
@@ -26,9 +27,20 @@ def _serialize(integ: Integration) -> dict:
             "created_at": integ.created_at.isoformat() if integ.created_at else ""}
 
 
+def _get_integration(db: Session, integration_id: str, user) -> Integration:
+    integ = get_or_404(db, Integration, integration_id)
+    if integ.tenant_id != user.tenant_id and user.role != "platform_admin":
+        raise HTTPException(status_code=403, detail="Cross-tenant access denied")
+    return integ
+
+
 def _adapter(integ: Integration):
     cls = get_adapter(integ.kind)
-    return cls(parse_json(integ.config_json, {}), mode=integ.mode)
+    return cls(
+        parse_json(integ.config_json, {}),
+        decrypt_secret(integ.encrypted_credentials or ""),
+        mode=integ.mode,
+    )
 
 
 @router.get("/catalog")
@@ -47,8 +59,11 @@ def create_integration(body: IntegrationCreate, request: Request,
                        user=Depends(require_perm("integration:manage")), db: Session = Depends(get_db)) -> dict:
     if body.kind not in REGISTRY:
         raise HTTPException(status_code=400, detail=f"Unknown integration kind: {body.kind}")
-    if body.mode == "live" and not body.credentials:
-        raise HTTPException(status_code=400, detail="Live mode requires encrypted credentials")
+    if body.mode == "live":
+        if not body.credentials:
+            raise HTTPException(status_code=400, detail="Live mode requires encrypted credentials")
+        if not get_settings().ALLOW_EXTERNAL_INTEGRATIONS:
+            raise HTTPException(status_code=403, detail="Live integrations disabled; set ALLOW_EXTERNAL_INTEGRATIONS=true")
     integ = Integration(
         tenant_id=user.tenant_id, name=body.name, kind=body.kind, mode=body.mode,
         status="configured", config_json=json.dumps(body.config),
@@ -63,9 +78,7 @@ def create_integration(body: IntegrationCreate, request: Request,
 @router.delete("/{integration_id}")
 def delete_integration(integration_id: str, user=Depends(require_perm("integration:manage")),
                        db: Session = Depends(get_db)) -> dict:
-    integ = get_or_404(db, Integration, integration_id)
-    if integ.tenant_id != user.tenant_id and user.role != "platform_admin":
-        raise HTTPException(status_code=403, detail="Cross-tenant access denied")
+    integ = _get_integration(db, integration_id, user)
     db.delete(integ)
     db.commit()
     audit(db, user, "integration.deleted", "integration", integration_id)
@@ -75,9 +88,7 @@ def delete_integration(integration_id: str, user=Depends(require_perm("integrati
 @router.post("/{integration_id}/test")
 def test_connection(integration_id: str, user=Depends(require_perm("integration:read")),
                     db: Session = Depends(get_db)) -> dict:
-    integ = get_or_404(db, Integration, integration_id)
-    if integ.tenant_id != user.tenant_id and user.role != "platform_admin":
-        raise HTTPException(status_code=403, detail="Cross-tenant access denied")
+    integ = _get_integration(db, integration_id, user)
     adapter = _adapter(integ)
     result = adapter.test_connection()
     integ.status = "healthy" if result.ok else "unhealthy"
@@ -88,9 +99,7 @@ def test_connection(integration_id: str, user=Depends(require_perm("integration:
 @router.post("/{integration_id}/health")
 def health_check(integration_id: str, user=Depends(require_perm("integration:read")),
                  db: Session = Depends(get_db)) -> dict:
-    integ = get_or_404(db, Integration, integration_id)
-    if integ.tenant_id != user.tenant_id and user.role != "platform_admin":
-        raise HTTPException(status_code=403, detail="Cross-tenant access denied")
+    integ = _get_integration(db, integration_id, user)
     adapter = _adapter(integ)
     result = adapter.health_check()
     integ.status = "healthy" if result.ok else "unhealthy"
@@ -116,7 +125,7 @@ def health_check_all(user=Depends(require_perm("integration:read")), db: Session
 @router.post("/{integration_id}/disconnect")
 def disconnect(integration_id: str, user=Depends(require_perm("integration:manage")),
                db: Session = Depends(get_db)) -> dict:
-    integ = get_or_404(db, Integration, integration_id)
+    integ = _get_integration(db, integration_id, user)
     result = _adapter(integ).disconnect()
     integ.status = "disconnected"
     db.commit()
@@ -126,13 +135,10 @@ def disconnect(integration_id: str, user=Depends(require_perm("integration:manag
 @router.get("/{integration_id}/metadata")
 def fetch_metadata(integration_id: str, user=Depends(require_perm("integration:read")),
                    db: Session = Depends(get_db)) -> list[dict]:
-    integ = get_or_404(db, Integration, integration_id)
-    if integ.tenant_id != user.tenant_id and user.role != "platform_admin":
-        raise HTTPException(status_code=403, detail="Cross-tenant access denied")
+    integ = _get_integration(db, integration_id, user)
     adapter = _adapter(integ)
     adapter.connect()
     items = adapter.fetch_metadata()
-    # Persist discovered metadata for policy and sandbox evaluation
     for item in items:
         exists = db.query(IntegrationMetadata).filter(
             IntegrationMetadata.integration_id == integ.id,
@@ -154,8 +160,8 @@ def fetch_metadata(integration_id: str, user=Depends(require_perm("integration:r
 
 @router.get("/{integration_id}/permissions")
 def fetch_permissions(integration_id: str, user=Depends(require_perm("integration:read")),
-                      db: Session = Depends(get_db)) -> list[dict]:
-    integ = get_or_404(db, Integration, integration_id)
+                      db: Session = Depends(get_db)) -> list[Any]:
+    integ = _get_integration(db, integration_id, user)
     adapter = _adapter(integ)
     adapter.connect()
     return adapter.fetch_permissions()
@@ -164,7 +170,7 @@ def fetch_permissions(integration_id: str, user=Depends(require_perm("integratio
 @router.get("/{integration_id}/scenarios")
 def generate_scenarios(integration_id: str, user=Depends(require_perm("integration:read")),
                        db: Session = Depends(get_db)) -> list[dict]:
-    integ = get_or_404(db, Integration, integration_id)
+    integ = _get_integration(db, integration_id, user)
     adapter = _adapter(integ)
     adapter.connect()
     return adapter.generate_scenarios()
@@ -173,9 +179,23 @@ def generate_scenarios(integration_id: str, user=Depends(require_perm("integrati
 @router.post("/{integration_id}/mcp/call")
 def mcp_call(integration_id: str, name: str, arguments: dict[str, Any] | None = None,
              user=Depends(require_perm("integration:read")), db: Session = Depends(get_db)) -> dict:
-    integ = get_or_404(db, Integration, integration_id)
+    integ = _get_integration(db, integration_id, user)
     if integ.kind != "mcp":
         raise HTTPException(status_code=400, detail="Integration is not an MCP server")
+    if integ.mode == "live" and not get_settings().ALLOW_EXTERNAL_INTEGRATIONS:
+        raise HTTPException(status_code=403, detail="Live MCP execution disabled")
+    # Enforce tool-level authorization before invoking any MCP tool
+    tool = db.query(Tool).filter(Tool.tenant_id == integ.tenant_id, Tool.name == name).first()
+    if not tool:
+        raise HTTPException(status_code=403, detail="MCP tool is not registered in the tool catalog for this tenant")
+    if integ.mode == "live":
+        from app.models import Identity
+        identity = db.query(Identity).filter(Identity.tenant_id == integ.tenant_id,
+                                             Identity.email == user.email).first()
+        granted = set(parse_json(identity.permissions_json, [])) if identity else set()
+        if tool.required_permission and tool.required_permission not in granted:
+            raise HTTPException(status_code=403,
+                                detail=f"Tool '{name}' requires '{tool.required_permission}'")
     adapter = _adapter(integ)
     adapter.connect()
     return adapter.call_tool(name, arguments or {})
@@ -184,7 +204,9 @@ def mcp_call(integration_id: str, name: str, arguments: dict[str, Any] | None = 
 @router.post("/{integration_id}/rest/get")
 def rest_get(integration_id: str, path: str, user=Depends(require_perm("integration:read")),
              db: Session = Depends(get_db)) -> dict:
-    integ = get_or_404(db, Integration, integration_id)
+    integ = _get_integration(db, integration_id, user)
     if integ.kind != "rest":
         raise HTTPException(status_code=400, detail="Integration is not a REST adapter")
+    if integ.mode == "live" and not get_settings().ALLOW_EXTERNAL_INTEGRATIONS:
+        raise HTTPException(status_code=403, detail="Live REST calls disabled")
     return _adapter(integ).safe_get(path)

@@ -20,11 +20,47 @@ Every adapter defaults to `mode="mock"`. Live mode requires explicit configurati
 
 ## 1. Informatica (IDMC / CDI)
 
-### API Accuracy Policy
+### Official Documentation Verified
 
-Informatica's REST API surface varies by product, POD/region, and tenant entitlements. BoundaryLab **does not hardcode or invent Informatica endpoints**. In live mode the operator supplies their tenant's official OpenAPI specification (exported from the InformaticaAdministrator/API docs available to their tenant) and maps discovery operations from that specification. Only `GET` operations present in the supplied spec are called; all other operations are ignored.
+- REST API versions & login: `https://onlinehelp.informatica.com/iics/dev/cdi/en/tt-cloud-rest-api/REST_API_versions.html`
+- Session IDs & headers: `https://onlinehelp.informatica.com/IICS/dev/admin/en/tt-cloud-rest-api/Session_IDs.html`
+- Login v3: `https://developer.informatica.com/tpn/v2.0/reference/login`
+- Objects (asset discovery): `https://onlinehelp.informatica.com/IICS/dev/cdi/en/tt-cloud-rest-api/Objects.html`
+- Asset dependencies: `https://docs.informatica.com/cloud-common-services/administrator/current-version/rest-api-reference/platform_rest_api_version_3_resources/objects/finding_asset_dependencies.html`
 
-### Configuration
+### Real vs Mock Capabilities
+
+| Capability | `session_v3` (real IDMC) | `spec_driven` (real IDMC) | `mock` (demo) |
+| --- | --- | --- | --- |
+| Authentication | Official Login v3 (`username`/`password` → `sessionId`/JWT; `INFA-SESSION-ID` or `IDS-SESSION-ID` header) | Bearer token / session credentials from config | None |
+| Asset discovery | `GET /public/core/v3/objects?limit<=200&skip=N` | Only GET paths in supplied official OpenAPI spec | Sample IDMC-like assets |
+| Dependencies | `GET /public/core/v3/objects/{id}/references?refType=Uses` | Not implemented | Mock lineage list |
+| Roles / groups | `GET /public/core/v3/roles`, `/userGroups` | Not implemented | Mock policies |
+| Sensitivity classification | **Heuristic** on path/description/type (platform v3 `objects` has no CDGC labels) | Taken from supplied API responses | Sample labels |
+| Security scenarios | Generated from discovered assets | Generated from discovered assets | Generated from sample assets |
+
+No undocumented endpoints are invoked. CDGC/Data360 Search API (`/data360/search/v1/assets`) requires separate entitlements and is not claimed.
+
+### Configuration (`session_v3`)
+
+```json
+{
+  "name": "Production IDMC",
+  "kind": "informatica",
+  "mode": "live",
+  "config": {
+    "auth_mode": "session_v3",
+    "login_url": "https://dm-us.informaticacloud.com/saas/public/core/v3/login",
+    "tenant_scope": "<orgId>"
+  },
+  "credentials": {
+    "username": "<IDMC username>",
+    "password": "<encrypted at rest>"
+  }
+}
+```
+
+### Configuration (`spec_driven`)
 
 ```json
 {
@@ -76,7 +112,9 @@ Uses `ldap3` with **read-only search operations** by default. When binding with 
 }
 ```
 
-Synchronize with `POST /api/identity/sync?integration_id=...`, then map groups to roles via `POST /api/identity/role-mappings`. Demo LDAP server: `docker compose -f demo/ldap/docker-compose.ldap.yml up -d`.
+Synchronize with `POST /api/identity/sync?integration_id=...`, then map groups to roles via `POST /api/identity/role-mappings`.
+
+Demo LDAP server: `docker compose -f demo/ldap/docker-compose.ldap.yml up -d --build` (builds a local image with `bootstrap.ldif` baked in to avoid osixia bind-mount permission issues). For that isolated localhost plaintext server only, set `"require_tls": false` in the integration config; **production binds with a password always require TLS**. Live discovery was verified against this Docker OpenLDAP server (3 users, group attributes, metadata and permissions).
 
 ---
 

@@ -27,10 +27,29 @@ def test_informatica_mock_metadata_and_scenarios():
     assert meta[0]["metadata"]["mode"] == "mock"
 
 
-def test_informatica_live_fails_closed_without_spec():
+def test_informatica_live_fails_closed_without_spec_or_credentials():
     adapter = InformaticaAdapter({"base_url": "https://api.invalid", "openapi_spec": ""},
                                  {"bearer_token": "token"}, mode="live")
     result = adapter.validate_config()
+    assert not result.ok
+    # Fail-closed on SSRF allowlist or missing credentials
+    assert "not allowlisted" in result.message or "Private or loopback" in result.message or "username" in result.message
+    # Isolate credential validation from network allowlist
+    import app.integrations.informatica as mod
+    original = mod.validate_integration_url
+    mod.validate_integration_url = lambda url, **kw: url
+    try:
+        missing = InformaticaAdapter({"login_url": "https://dm-us.informaticacloud.com/saas/public/core/v3/login"},
+                                     {}, mode="live")
+        assert "username" in missing.validate_config().message
+        valid = InformaticaAdapter({"login_url": "https://dm-us.informaticacloud.com/saas/public/core/v3/login"},
+                                   {"username": "u", "password": "p"}, mode="live")
+        assert valid.validate_config().ok
+    finally:
+        mod.validate_integration_url = original
+    spec_only = InformaticaAdapter({"auth_mode": "spec_driven", "base_url": "https://api.invalid",
+                                    "openapi_spec": ""}, {"bearer_token": "token"}, mode="live")
+    result = spec_only.validate_config()
     assert not result.ok
     assert "OpenAPI specification" in result.message
 
@@ -92,6 +111,30 @@ def test_sql_read_only_guard():
     assert not assert_read_only_sql("DELETE FROM payroll")
     adapter = SQLAdapter({"read_only": True}, mode="mock")
     assert len(adapter.fetch_metadata()) >= 4
+
+
+def test_live_ldap_against_demo_server():
+    """Real Docker OpenLDAP verification when the optional demo LDAP server is running."""
+    import socket
+
+    import pytest
+    try:
+        with socket.create_connection(("127.0.0.1", 1389), timeout=1):
+            pass
+    except OSError:
+        pytest.skip("Demo LDAP server not running on 127.0.0.1:1389")
+    adapter = LDAPAdapter(
+        {"server": "ldap://127.0.0.1", "port": 1389, "base_dn": "dc=northstar,dc=demo",
+         "use_ssl": False, "require_tls": False},
+        {"bind_dn": "cn=admin,dc=northstar,dc=demo", "password": "REPLACE_WITH_LDAP_ADMIN_PASSWORD"},
+        mode="live",
+    )
+    assert adapter.test_connection().ok
+    users = adapter.fetch_users()
+    assert len(users) >= 3
+    assert any(u["email"] == "alice@northstar.demo" for u in users)
+    assert len(adapter.fetch_metadata()) == len(users)
+    assert len(adapter.fetch_permissions()) >= 1
 
 
 def test_custom_sdk_example():

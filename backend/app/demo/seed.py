@@ -82,15 +82,28 @@ DEMO_EMAILS = {DEMO_ADMIN[0], *(u[0] for u in DEMO_USERS)}
 
 
 def _clear_demo(db: Session) -> None:
+    # Delete all tenant-scoped rows first to satisfy PostgreSQL foreign keys.
     for model in (
         Trace2TestCandidate, Trace, RagAudit, RagDocument, DriftReport, ApiSpec,
         SecurityFinding, TestResult, TestRun, TestCase, TestSuite, Tool, RoleMapping,
-        IntegrationMetadata, Identity, Integration, Agent, Tenant,
+        IntegrationMetadata, Identity, Integration, Agent,
     ):
         db.query(model).delete()
-    # Preserve demo account IDs so active sessions remain valid across demo reloads
+    # Preserve demo account IDs so active sessions remain valid across demo reloads.
     db.query(User).filter(~User.email.in_(DEMO_EMAILS)).delete(synchronize_session=False)
+    db.query(Tenant).filter(~Tenant.slug.in_(("northstar", "helix"))).delete(synchronize_session=False)
     db.commit()
+
+
+def _upsert_tenant(db: Session, name: str, slug: str) -> Tenant:
+    tenant = db.query(Tenant).filter(Tenant.slug == slug).first()
+    if tenant:
+        tenant.name = name
+        tenant.is_demo = True
+        return tenant
+    tenant = Tenant(name=name, slug=slug, is_demo=True)
+    db.add(tenant)
+    return tenant
 
 
 def _upsert_user(db: Session, tenant_id: str, email: str, full_name: str, role: str,
@@ -115,9 +128,8 @@ def load_demo_environment(db: Session) -> dict[str, Any]:
     """Populate and execute the complete demo environment."""
     _clear_demo(db)
 
-    northstar = Tenant(name="Northstar Industries", slug="northstar", is_demo=True)
-    helix = Tenant(name="Helix Systems", slug="helix", is_demo=True)
-    db.add_all([northstar, helix])
+    northstar = _upsert_tenant(db, "Northstar Industries", "northstar")
+    helix = _upsert_tenant(db, "Helix Systems", "helix")
     db.flush()
     tenants = {"northstar": northstar.id, "helix": helix.id}
 

@@ -18,7 +18,7 @@ jobs:
       - name: Install dependencies
         run: pip install -r backend/requirements.txt
       - name: Lint
-        run: ruff check backend/app backend/tests
+        run: ruff check --config backend/pyproject.toml backend/app backend/tests
       - name: Typecheck
         run: mypy backend/app --ignore-missing-imports
       - name: Unit and integration tests

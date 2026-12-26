@@ -24,6 +24,7 @@ def _serialize(f: SecurityFinding) -> dict:
 @router.get("/findings")
 def list_findings(severity: str | None = Query(None), category: str | None = Query(None),
                   status: str | None = Query(None), tenant_id: str | None = Query(None),
+                  limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
                   user=Depends(get_current_user), db: Session = Depends(get_db)) -> list[dict]:
     tid = tenant_scope(user, tenant_id)
     q = db.query(SecurityFinding).filter(SecurityFinding.tenant_id == tid)
@@ -35,7 +36,7 @@ def list_findings(severity: str | None = Query(None), category: str | None = Que
         q = q.filter(SecurityFinding.category == category)
     if status:
         q = q.filter(SecurityFinding.status == status)
-    return [_serialize(f) for f in q.order_by(SecurityFinding.created_at.desc()).limit(300).all()]
+    return [_serialize(f) for f in q.order_by(SecurityFinding.created_at.desc()).offset(offset).limit(limit).all()]
 
 
 @router.get("/findings/{finding_id}")

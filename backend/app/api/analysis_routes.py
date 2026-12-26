@@ -59,9 +59,13 @@ def compare(body: DriftCompareRequest, request: Request, user=Depends(require_pe
     target = body.target_content
     if body.baseline_spec_id:
         s = get_or_404(db, ApiSpec, body.baseline_spec_id)
+        if s.tenant_id != user.tenant_id and user.role != "platform_admin":
+            raise HTTPException(status_code=403, detail="Cross-tenant access denied")
         baseline = s.content_yaml
     if body.target_spec_id:
         s = get_or_404(db, ApiSpec, body.target_spec_id)
+        if s.tenant_id != user.tenant_id and user.role != "platform_admin":
+            raise HTTPException(status_code=403, detail="Cross-tenant access denied")
         target = s.content_yaml
     if not baseline or not target:
         raise HTTPException(status_code=400, detail="Provide both baseline and target specifications")

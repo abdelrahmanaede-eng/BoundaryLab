@@ -18,6 +18,7 @@ from app.security.auth import (
     require_perm,
     require_permission,
     set_session,
+    verify_csrf,
     verify_password,
 )
 from app.security.rbac import ROLE_PERMISSIONS, permissions_for_role
@@ -104,6 +105,8 @@ def load_demo(request: Request, user: User | None = Depends(get_optional_user),
         if db.query(User).count() > 0:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
     else:
+        if not request.headers.get("Authorization"):
+            verify_csrf(request)
         require_permission(user.role, "demo:load")
     from app.demo.seed import load_demo_environment
     result = load_demo_environment(db)
@@ -112,10 +115,11 @@ def load_demo(request: Request, user: User | None = Depends(get_optional_user),
 
 
 @router.get("/audit-logs")
-def list_audit_logs(limit: int = 50, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> list[dict]:
+def list_audit_logs(limit: int = 50, offset: int = 0, user: User = Depends(get_current_user),
+                    db: Session = Depends(get_db)) -> list[dict]:
     q = db.query(AuditLog)
     if user.role != "platform_admin":
         q = q.filter(AuditLog.tenant_id == user.tenant_id)
-    rows = q.order_by(AuditLog.created_at.desc()).limit(min(limit, 200)).all()
+    rows = q.order_by(AuditLog.created_at.desc()).offset(max(0, offset)).limit(min(max(1, limit), 500)).all()
     return [{**{c.name: getattr(row, c.name) for c in row.__table__.columns},
              "detail": json.loads(row.detail_json or "{}")} for row in rows]

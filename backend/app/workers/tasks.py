@@ -11,10 +11,11 @@ import os
 try:
     from celery import Celery  # type: ignore
 
+    redis_base = os.getenv("REDIS_URL", "redis://localhost:6379").rstrip("/")
     celery_app = Celery(
         "boundarylab",
-        broker=os.getenv("CELERY_BROKER_URL", "redis://localhost:6379/0"),
-        backend=os.getenv("CELERY_RESULT_BACKEND", "redis://localhost:6379/1"),
+        broker=os.getenv("CELERY_BROKER_URL", f"{redis_base}/0"),
+        backend=os.getenv("CELERY_RESULT_BACKEND", f"{redis_base}/1"),
     )
     celery_app.conf.task_routes = {"app.workers.tasks.*": {"queue": "boundarylab"}}
 

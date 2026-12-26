@@ -147,11 +147,13 @@ Local deterministic vector store with sample documents and ACL metadata. Tests u
 git clone <repository-url>
 cd BoundaryLab
 cp .env.example .env
-# Edit .env and replace SECRET_KEY, ENCRYPTION_KEY, POSTGRES_PASSWORD
+# Recommended: replace SECRET_KEY, ENCRYPTION_KEY, POSTGRES_PASSWORD, LDAP_ADMIN_PASSWORD
 docker compose up --build
 ```
 
-Open **http://localhost:3000**, click **Load Demo Environment & Sign In** (or log in with the demo credentials below). On first startup with `DEMO_AUTO_LOAD=true`, the demo environment is initialized automatically.
+Open **http://localhost:3000**, click **Load Demo Environment & Sign In** (or log in with the demo credentials below). On first startup with `DEMO_AUTO_LOAD=true`, the demo environment is initialized automatically. If port 8000 or 3000 is already in use, set `API_PORT` / `WEB_PORT` (and `FRONTEND_ORIGIN`) before running Compose, for example `API_PORT=8100 WEB_PORT=3100 docker compose up --build`.
+
+> **Key handling:** In development, placeholder `SECRET_KEY` / `ENCRYPTION_KEY` values generate ephemeral random keys per process (logged as a warning). Set explicit keys before enabling live integrations or running multiple workers; `ENVIRONMENT=production` refuses to start with placeholder keys.
 
 ### Local Development (no Docker required)
 
@@ -170,8 +172,8 @@ Open **http://localhost:3000**. The Next.js server rewrites `/api/*` to `http://
 ### Optional Demo LDAP Server
 
 ```bash
-docker compose -f demo/ldap/docker-compose.ldap.yml up -d
-# or: docker compose --profile demo-ldap up -d
+docker compose -f demo/ldap/docker-compose.ldap.yml up -d --build
+# or: docker compose --profile demo-ldap up -d --build
 ```
 
 ---
@@ -217,7 +219,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 
 Full guides in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md), including:
 
-- **Informatica IDMC / CDI**: spec-driven live mode using your tenant's official OpenAPI specification and OAuth bearer token; only safe GET operations present in the supplied spec are invoked. No endpoints are invented. Mock mode ships realistic sample assets and governance metadata.
+- **Informatica IDMC / CDI (`session_v3` and `spec_driven`)**: `session_v3` implements the officially documented Login v3 (`POST /saas/public/core/v3/login` → `baseApiUrl` + `sessionId`/JWT via `INFA-SESSION-ID` / `IDS-SESSION-ID`), asset discovery (`GET /public/core/v3/objects`, max 200/page), dependencies (`/objects/{id}/references`), and roles/userGroups. `spec_driven` invokes only safe GET operations from an operator-supplied official OpenAPI spec. No undocumented endpoints are invoked. Classification from platform v3 `objects` is labelled a heuristic; CDGC/Data360 sensitivity labels require separate entitlements. Mock mode ships realistic sample assets and governance metadata.
 - **LDAP / Active Directory**: `ldap3`, read-only searches, TLS required for password binds, group/role mapping.
 - **MCP**: JSON-RPC 2.0 over stdio and Streamable HTTP; `initialize`, `tools/list`, `tools/call`; demo server at `demo/mcp_server/server.py`.
 - **REST / OpenAPI / Swagger**: spec import, endpoint discovery, parameter inspection, read-only GET checks.
@@ -270,7 +272,7 @@ See [SECURITY.md](SECURITY.md) and [docs/SECURITY.md](docs/SECURITY.md).
 See [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md). Common items:
 - **Port 3000/8000 in use**: stop conflicting services or change ports in `docker-compose.yml` / Next.js `-p`.
 - **`Invalid or expired session` after demo reload**: reload the page; demo initialization preserves demo account IDs.
-- **Live Informatica fails validation**: provide your tenant's official OpenAPI specification; BoundaryLab intentionally fails closed rather than guessing endpoints.
+- **Live Informatica fails validation**: use `auth_mode=session_v3` with encrypted `username`/`password` (official Login v3) or `auth_mode=spec_driven` with your tenant's official OpenAPI specification; BoundaryLab intentionally fails closed rather than guessing endpoints. Also ensure `ALLOW_EXTERNAL_INTEGRATIONS=true` and the Informatica hostname is allowlisted.
 
 ---
 
