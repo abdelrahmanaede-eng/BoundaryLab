@@ -43,20 +43,34 @@ export default function OverviewPage() {
       <PageState error={error} loading={loading} />
       {data && (
         <div className="space-y-6">
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-4 xl:grid-cols-7">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-4 xl:grid-cols-6">
             <StatCard label="Total Agents" value={m.total_agents ?? 0} />
             <StatCard label="Total Integrations" value={m.total_integrations ?? 0} />
             <StatCard label="Test Runs" value={m.test_runs ?? 0} />
-            <StatCard label="Pass Rate" value={`${m.pass_rate ?? 0}%`} tone="success" />
+            <StatCard label="Total Tests" value={m.total_tests ?? 0} />
             <StatCard label="Security Findings" value={m.security_findings ?? 0} />
             <StatCard label="Critical Vulnerabilities" value={m.critical_vulnerabilities ?? 0} tone="danger" />
-            <StatCard label="Total Tests" value={m.total_tests ?? 0} />
+          </div>
+
+          {(m.critical_vulnerabilities ?? 0) > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/50 bg-rose-500/10 px-5 py-3">
+              <div className="text-sm text-rose-500">
+                <strong>{m.critical_vulnerabilities} open Critical findings</strong> require review. These are generated from real policy decisions during test execution.
+              </div>
+              <Link href="/security" className="btn-secondary border-rose-500/40 text-xs text-rose-500">Open Security Center</Link>
+            </div>
+          )}
+
+          <div className="grid gap-4 md:grid-cols-3">
+            <StatCard label="Execution Success" value={`${m.execution_success_rate ?? 0}%`} hint="Executions completed with a valid decision (no errors)" tone="success" />
+            <StatCard label="Expectation Match" value={`${m.expectation_match_rate ?? 0}%`} hint="Observed status matched the declared expected status" />
+            <StatCard label="Security Compliance" value={`${m.security_compliance_rate ?? 0}%`} hint={`${m.security_cases_evaluated ?? 0} attack scenarios blocked with evidence`} tone="danger" />
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
             <div className="card">
               <h2 className="mb-1 text-sm font-semibold">Security Trend</h2>
-              <p className="mb-4 text-xs text-muted">Pass rate and findings per executed test run</p>
+              <p className="mb-4 text-xs text-muted">Expectation match rate per executed test run</p>
               {data.security_trend.length ? (
                 <div className="h-60">
                   <ResponsiveContainer width="100%" height="100%">
@@ -65,13 +79,28 @@ export default function OverviewPage() {
                       <XAxis dataKey="date" tick={{ fontSize: 10, fill: "var(--muted)" }} />
                       <YAxis tick={{ fontSize: 10, fill: "var(--muted)" }} />
                       <Tooltip contentStyle={{ background: "var(--panel)", border: "1px solid var(--border)", fontSize: 12 }} />
-                      <Area type="monotone" dataKey="pass_rate" name="Pass Rate %" stroke="#38bdf8" fill="#38bdf8" fillOpacity={0.15} />
+                      <Area type="monotone" dataKey="expectation_match_rate" name="Expectation Match %" stroke="#38bdf8" fill="#38bdf8" fillOpacity={0.15} />
                     </AreaChart>
                   </ResponsiveContainer>
                 </div>
               ) : <div className="text-sm text-muted">No test runs yet. Load the demo environment.</div>}
             </div>
             <div className="card">
+              <h2 className="mb-1 text-sm font-semibold">Open Findings by Severity</h2>
+              <p className="mb-4 text-xs text-muted">Critical and High findings are prioritised for triage</p>
+              <div className="flex flex-wrap gap-2">
+                {["critical", "high", "medium", "low"].map((sev) => {
+                  const count = data.findings_by_severity.find((s) => s.severity === sev)?.count ?? 0;
+                  return (
+                    <div key={sev} className={`rounded-lg border px-3 py-2 ${sev === "critical" ? "border-rose-500/50 bg-rose-500/10" : "border-border bg-surface"}`}>
+                      <div className="text-[10px] uppercase tracking-wider text-muted">{sev}</div>
+                      <div className={`text-xl font-semibold ${sev === "critical" ? "text-rose-500" : ""}`}>{count}</div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="card lg:col-span-2">
               <h2 className="mb-1 text-sm font-semibold">Findings by Category</h2>
               <p className="mb-4 text-xs text-muted">Open findings generated from deterministic security rules</p>
               {data.findings_by_category.length ? (

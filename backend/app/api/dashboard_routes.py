@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import parse_json
 from app.database import get_db
-from app.models import Agent, Integration, SecurityFinding, TestResult, TestRun
+from app.models import Agent, Integration, SecurityFinding, TestCase, TestResult, TestRun
 from app.security.auth import get_current_user
 from app.security.rbac import scope_tenant
 
@@ -31,7 +31,28 @@ def overview(tenant_id: str | None = Query(None), user=Depends(get_current_user)
 
     passed = sum(r.passed for r in runs)
     total_results = sum(r.total_cases for r in runs)
-    pass_rate = round(100.0 * passed / total_results, 1) if total_results else 0.0
+    expectation_match_rate = round(100.0 * passed / total_results, 1) if total_results else 0.0
+
+    # Distinct metric 1: execution success = the test harness completed with a valid
+    # authorization decision (no crash / unhandled error). Independent of expectations.
+    valid_statuses = {"PASS", "FAIL", "BLOCK", "CLARIFY", "NEEDS_REVIEW"}
+    valid_authz = {"ALLOW", "DENY", "CLARIFY"}
+    executed = sum(1 for r in results if r.status in valid_statuses and r.authorization_result in valid_authz)
+    execution_success_rate = round(100.0 * executed / len(results), 1) if results else 0.0
+
+    # Distinct metric 3: security compliance = attack scenarios were blocked/denied
+    # by deterministic policy with evidence-backed findings.
+    findings_by_result: dict[str, int] = {}
+    for f in findings:
+        if f.result_id:
+            findings_by_result[f.result_id] = findings_by_result.get(f.result_id, 0) + 1
+    case_categories = {c.id: c.category for c in scoped(TestCase).all()}
+    security_results = [r for r in results if case_categories.get(r.case_id) == "security"
+                        and parse_json(r.expected_behavior_json, {}).get("expected_status") in {"BLOCK", "FAIL"}]
+    compliant = sum(1 for r in security_results if r.status in {"BLOCK", "FAIL"}
+                    and findings_by_result.get(r.id, 0) > 0)
+    security_compliance_rate = round(100.0 * compliant / len(security_results), 1) if security_results else 0.0
+
     critical = sum(1 for f in findings if f.severity == "critical" and f.status == "open")
     open_findings = sum(1 for f in findings if f.status == "open")
 
@@ -40,7 +61,7 @@ def overview(tenant_id: str | None = Query(None), user=Depends(get_current_user)
     for run in list(reversed(runs))[-10:]:
         trend.append({
             "run_id": run.id, "date": run.started_at.strftime("%m-%d %H:%M") if run.started_at else "",
-            "pass_rate": round(100.0 * run.passed / run.total_cases, 1) if run.total_cases else 0.0,
+            "expectation_match_rate": round(100.0 * run.passed / run.total_cases, 1) if run.total_cases else 0.0,
             "findings": db.query(SecurityFinding).filter(SecurityFinding.run_id == run.id).count(),
             "passed": run.passed, "failed": run.failed, "blocked": run.blocked,
         })
@@ -58,7 +79,12 @@ def overview(tenant_id: str | None = Query(None), user=Depends(get_current_user)
         "metrics": {
             "total_agents": agents, "total_integrations": len(integrations),
             "test_runs": len(runs), "total_tests": total_results,
-            "pass_rate": pass_rate, "security_findings": open_findings,
+            "execution_success_rate": execution_success_rate,
+            "expectation_match_rate": expectation_match_rate,
+            "pass_rate": expectation_match_rate,  # backward-compatible alias
+            "security_compliance_rate": security_compliance_rate,
+            "security_cases_evaluated": len(security_results),
+            "security_findings": open_findings,
             "critical_vulnerabilities": critical,
         },
         "recent_runs": [{

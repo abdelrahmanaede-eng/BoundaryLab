@@ -1,8 +1,12 @@
 # BoundaryLab
 
+![Version](https://img.shields.io/badge/version-v0.1.0--beta-blue) ![License](https://img.shields.io/badge/license-MIT-green)
+
 **The Security & Reliability Testing Platform for AI Agents**
 
 > Test Your AI Agent Before It Tests Your Production.
+
+**Current release:** `v0.1.0-beta`
 
 BoundaryLab is an open-source platform for testing, validating, and monitoring AI Agents that interact with enterprise systems. It answers whether an Agent calls the correct API, generates valid tool arguments, respects user permissions and tenant boundaries, resists prompt injection, honors LDAP/Active Directory identities, and survives enterprise API changes.
 
@@ -153,7 +157,9 @@ docker compose up --build
 
 Open **http://localhost:3000**, click **Load Demo Environment & Sign In** (or log in with the demo credentials below). On first startup with `DEMO_AUTO_LOAD=true`, the demo environment is initialized automatically. If port 8000 or 3000 is already in use, set `API_PORT` / `WEB_PORT` (and `FRONTEND_ORIGIN`) before running Compose, for example `API_PORT=8100 WEB_PORT=3100 docker compose up --build`.
 
-> **Key handling:** In development, placeholder `SECRET_KEY` / `ENCRYPTION_KEY` values generate ephemeral random keys per process (logged as a warning). Set explicit keys before enabling live integrations or running multiple workers; `ENVIRONMENT=production` refuses to start with placeholder keys.
+> **Key handling & production mode:** In development, placeholder `SECRET_KEY` / `ENCRYPTION_KEY` values generate ephemeral random keys per process (logged as a warning). `ENVIRONMENT=production` rejects all default secrets (`SECRET_KEY`, `ENCRYPTION_KEY`, `POSTGRES_PASSWORD`, `LDAP_ADMIN_PASSWORD`), refuses `DEMO_AUTO_LOAD=true`, disables `/api/demo/load`, and blocks demo account logins. Set explicit keys before enabling live integrations or running multiple workers.
+>
+> **Authentication:** Session tokens are HS256-only JWTs signed and verified with the maintained PyJWT library, enforcing issuer, audience, expiration, issued-at, and required claims.
 
 ### Local Development (no Docker required)
 

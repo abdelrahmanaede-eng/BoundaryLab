@@ -15,6 +15,20 @@ def test_demo_load_creates_real_data(auth_client, db_session):
     assert len(overview["findings_by_category"]) >= 8
 
 
+def test_dashboard_metrics_separated_and_derived(auth_client):
+    data = auth_client.get("/api/dashboard/overview").json()
+    m = data["metrics"]
+    assert m["execution_success_rate"] == 100.0
+    assert m["expectation_match_rate"] == 100.0
+    assert m["security_compliance_rate"] == 100.0
+    assert m["security_cases_evaluated"] >= 12
+    assert m["pass_rate"] == m["expectation_match_rate"]
+    assert m["critical_vulnerabilities"] > 0
+    sev = {s["severity"]: s["count"] for s in data["findings_by_severity"]}
+    assert sev["critical"] == m["critical_vulnerabilities"]
+    assert "expectation_match_rate" in data["security_trend"][0]
+
+
 def test_execute_suite_generates_new_run_and_findings(auth_client, db_session):
     before = db_session.query(TestRun).count()
     agents = auth_client.get("/api/agents").json()

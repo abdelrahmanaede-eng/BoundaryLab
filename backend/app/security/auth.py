@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.database import get_db
 from app.models import AuditLog, User
-from app.security.jwt_tokens import JWTError
+from app.security.jwt_tokens import JWT_AUDIENCE, JWT_ISSUER, JWTError
 from app.security.jwt_tokens import decode as decode_jwt
 from app.security.jwt_tokens import encode as encode_jwt
 from app.security.rbac import require_permission
@@ -44,6 +44,8 @@ def create_access_token(user: User) -> str:
         "tenant": user.tenant_id,
         "email": user.email,
         "role": user.role,
+        "iss": JWT_ISSUER,
+        "aud": JWT_AUDIENCE,
         "exp": int(expire.timestamp()),
         "iat": int(datetime.now(timezone.utc).timestamp()),
         "jti": uuid.uuid4().hex,

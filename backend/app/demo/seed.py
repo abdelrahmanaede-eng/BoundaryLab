@@ -125,7 +125,10 @@ def _upsert_user(db: Session, tenant_id: str, email: str, full_name: str, role: 
 
 
 def load_demo_environment(db: Session) -> dict[str, Any]:
-    """Populate and execute the complete demo environment."""
+    """Populate and execute the complete demo environment (development only)."""
+    from app.config import get_settings
+    if get_settings().ENVIRONMENT.lower() == "production":
+        raise RuntimeError("Demo initialization is disabled in production")
     _clear_demo(db)
 
     northstar = _upsert_tenant(db, "Northstar Industries", "northstar")

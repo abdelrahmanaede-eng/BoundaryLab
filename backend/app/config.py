@@ -17,6 +17,8 @@ PLACEHOLDERS = {
     "CHANGE_ME_IN_PRODUCTION_FERNET_KEY",
     "REPLACE_WITH_A_LONG_RANDOM_SECRET_KEY",
     "REPLACE_WITH_A_FERNET_OR_RANDOM_KEY",
+    "REPLACE_WITH_POSTGRES_PASSWORD",
+    "REPLACE_WITH_LDAP_ADMIN_PASSWORD",
 }
 
 
@@ -24,7 +26,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     APP_NAME: str = "BoundaryLab"
-    APP_VERSION: str = "1.0.0"
+    APP_VERSION: str = "0.1.0-beta"
     ENVIRONMENT: str = "development"
     SECRET_KEY: str = "CHANGE_ME_IN_PRODUCTION_USE_A_LONG_RANDOM_STRING"
     ENCRYPTION_KEY: str = "CHANGE_ME_IN_PRODUCTION_FERNET_KEY"
@@ -40,12 +42,19 @@ class Settings(BaseSettings):
     LLM_API_KEY: str = ""
     LLM_MODEL: str = ""
     LOG_LEVEL: str = "INFO"
+    POSTGRES_PASSWORD: str = "REPLACE_WITH_POSTGRES_PASSWORD"
+    LDAP_ADMIN_PASSWORD: str = "REPLACE_WITH_LDAP_ADMIN_PASSWORD"
 
     @model_validator(mode="after")
     def validate_secrets(self) -> Settings:
         if self.ENVIRONMENT.lower() == "production":
-            if self.SECRET_KEY in PLACEHOLDERS or self.ENCRYPTION_KEY in PLACEHOLDERS:
-                raise ValueError("Production requires explicit SECRET_KEY and ENCRYPTION_KEY environment variables")
+            for name in ("SECRET_KEY", "ENCRYPTION_KEY", "POSTGRES_PASSWORD", "LDAP_ADMIN_PASSWORD"):
+                if getattr(self, name) in PLACEHOLDERS:
+                    raise ValueError(f"Production requires an explicit, non-default {name}")
+            if len(self.SECRET_KEY) < 32:
+                raise ValueError("Production SECRET_KEY must be at least 32 characters")
+            if self.DEMO_AUTO_LOAD:
+                raise ValueError("DEMO_AUTO_LOAD must be false in production")
         else:
             if self.SECRET_KEY in PLACEHOLDERS:
                 self.SECRET_KEY = secrets.token_urlsafe(48)

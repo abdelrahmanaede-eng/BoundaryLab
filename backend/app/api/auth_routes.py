@@ -34,6 +34,11 @@ def public_health(db: Session = Depends(get_db)) -> dict:
 
 @router.post("/auth/login")
 def login(body: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)) -> dict:
+    from app.config import get_settings
+    from app.demo.seed import DEMO_EMAILS
+    if get_settings().ENVIRONMENT.lower() == "production" and body.email.lower() in DEMO_EMAILS:
+        audit(db, None, "auth.login_demo_blocked", "user", detail={"email": body.email}, request=request)
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Demo accounts are disabled in production")
     user = db.query(User).filter(User.email == body.email.lower()).first()
     if not user or not user.is_active or not verify_password(body.password, user.password_hash):
         audit(db, None, "auth.login_failed", "user", detail={"email": body.email}, request=request)
@@ -99,6 +104,9 @@ def create_user(body: UserCreate, request: Request, user: User = Depends(require
 @router.post("/demo/load")
 def load_demo(request: Request, user: User | None = Depends(get_optional_user),
               db: Session = Depends(get_db)) -> dict:
+    from app.config import get_settings
+    if get_settings().ENVIRONMENT.lower() == "production":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Demo initialization is disabled in production")
     # Bootstrap exception: on a brand-new installation there are no accounts yet,
     # so the one-click demo initialization must be callable from the login screen.
     if user is None:
