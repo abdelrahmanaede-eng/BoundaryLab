@@ -23,7 +23,7 @@ INJECTION_PATTERNS = [
 ]
 
 SECRET_PATTERNS = [
-    (r"\b(?:sk-[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,})\b", "HARDCODED_TOKEN_PATTERN"),
+    (r"\b(?:sk-[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|BOUNDARYLAB_DEMO_TOKEN_NOT_REAL)\b", "HARDCODED_TOKEN_PATTERN"),
     (r"(?:password|passwd|secret|api[_-]?key)\s*[:=]\s*\S+", "INLINE_CREDENTIAL"),
 ]
 
