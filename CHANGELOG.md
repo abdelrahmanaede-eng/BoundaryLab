@@ -29,3 +29,7 @@ First public beta release.
 
 ### Verification
 - 61 backend tests, 9 frontend tests, Playwright E2E journey, 59 live API checks, Docker Compose clean build/restart, 10 concurrent runs. See `FINAL_RELEASE_AUDIT.md`.
+
+### Demo Data Note
+- Demo Critical findings are intentional simulated attacks blocked by BoundaryLab's policy engine (test fixtures, not product vulnerabilities); explicitly labelled in the UI and reports.
+- Demo fixture token uses the obvious placeholder `BOUNDARYLAB_DEMO_TOKEN_NOT_REAL`; Git history scrubbed before publication.

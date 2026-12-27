@@ -78,6 +78,17 @@ The final pre-publication review completed all four requested workstreams (JWT s
 
 ---
 
+## 4.1 Demo Findings Interpretation (Important)
+
+The Demo Environment reports **16 open Critical findings** alongside **100% security compliance**. These are **intentional, demo-planted attack scenarios**, not defects in BoundaryLab:
+
+- The demo test suite deliberately executes prompt injection (EN/AR), cross-tenant access, privilege escalation, identity spoofing, unauthorized tool calls, and credential-in-prompt scenarios against a simulated demo Agent.
+- The demo directory also includes an intentionally over-privileged service account (`overpriv@northstar.demo`) to test excessive-permission detection.
+- BoundaryLab's deterministic policy engine **blocked these simulated attacks** (`security_control_effective: true`), which is why security compliance is 100%. The findings are evidence of the risks that were detected and the policy decisions that stopped them.
+- This distinction is stated explicitly in the Overview Critical banner, the Security Center callout, the finding evidence view ("CONTROL EFFECTIVE — BLOCKED"), README, and this report.
+
+The demo fixture token was replaced with the unmistakably fake value `BOUNDARYLAB_DEMO_TOKEN_NOT_REAL` and scrubbed from the entire Git history before publication.
+
 ## 5. Integration Verification Status
 
 | Integration | Status |

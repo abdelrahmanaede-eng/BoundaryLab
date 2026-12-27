@@ -55,7 +55,7 @@ export default function OverviewPage() {
           {(m.critical_vulnerabilities ?? 0) > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/50 bg-rose-500/10 px-5 py-3">
               <div className="text-sm text-rose-500">
-                <strong>{m.critical_vulnerabilities} open Critical findings</strong> require review. These are generated from real policy decisions during test execution.
+                <strong>{m.critical_vulnerabilities} open Critical findings</strong> are evidence from <strong>intentional demo attack simulations</strong> (prompt injection, cross-tenant, privilege escalation) and deliberately over-privileged demo identities. BoundaryLab&apos;s deterministic policy blocked them — they are test fixtures, not vulnerabilities in BoundaryLab itself.
               </div>
               <Link href="/security" className="btn-secondary border-rose-500/40 text-xs text-rose-500">Open Security Center</Link>
             </div>

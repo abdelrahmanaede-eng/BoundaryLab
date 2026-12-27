@@ -67,6 +67,9 @@ export default function SecurityCenterPage() {
         actions={<button className="btn-secondary" onClick={runAudit} data-testid="config-audit-button">Run Config Audit</button>}
       />
       <PageState error={error} loading={loading} />
+      <div className="mb-4 rounded-lg border border-border bg-panel p-3 text-xs text-muted">
+        <strong className="text-ink">About demo findings:</strong> Findings are generated from real policy decisions during test executions. In the Demo Environment they represent <strong className="text-ink">intentional simulated attacks</strong> against a deliberately vulnerable demo Agent and an over-privileged demo identity — they are test fixtures, not exploitable vulnerabilities in BoundaryLab. A 100% security compliance rate means every simulated attack was blocked by policy.
+      </div>
       {notice && <div className="mb-4 rounded-lg border border-accent/40 bg-accent-soft p-3 text-xs text-accent" role="status">{notice}</div>}
 
       <div className="mb-4 flex flex-wrap gap-3">
@@ -118,6 +121,9 @@ export default function SecurityCenterPage() {
             <div className="flex flex-wrap items-center gap-2">
               <StatusBadge status={selected.severity} />
               <StatusBadge status={selected.status} />
+              {selected.evidence?.security_control_effective && (
+                <span className="inline-flex items-center rounded-md border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-500">CONTROL EFFECTIVE — BLOCKED</span>
+              )}
               <span className="mono text-muted">{selected.category} · {selected.owasp_llm}</span>
             </div>
             <p className="text-sm text-muted">{selected.description}</p>

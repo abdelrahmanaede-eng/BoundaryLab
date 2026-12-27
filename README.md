@@ -197,6 +197,8 @@ docker compose -f demo/ldap/docker-compose.ldap.yml up -d --build
 
 The demo contains 2 tenants, 6 platform users, 6 synchronized directory identities (including an intentionally over-privileged service account), 7 integrations, 9 tools, 3 suites, 21 test cases, and real findings from 3 test runs.
 
+> **About demo findings:** The 16 Critical findings shown in the demo are **intentional simulated attacks** (prompt injection, cross-tenant access, privilege escalation, identity spoofing) against a deliberately vulnerable demo Agent and over-privileged demo identity. BoundaryLab's deterministic policy blocked them (`security_control_effective: true`), which is why security compliance is 100%. They are test fixtures, **not** vulnerabilities in BoundaryLab itself.
+
 ---
 
 ## Configuration
