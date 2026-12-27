@@ -19,3 +19,4 @@ coverage/
 *.tsbuildinfo
 .workbuddy-ai/
 *.miora
+.git-rewrite/
