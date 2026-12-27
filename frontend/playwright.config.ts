@@ -11,6 +11,6 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     ...devices["Desktop Chrome"],
-    launchOptions: { channel: "chrome" },
+    launchOptions: { channel: process.env.PLAYWRIGHT_CHANNEL || "chrome" },
   },
 });
